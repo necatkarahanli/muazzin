@@ -1,0 +1,57 @@
+name: APK derle (zip'ten)
+
+on:
+  workflow_dispatch: # Actions sekmesinden elle çalıştırın
+  push:
+    paths: ["ezan_app.zip"] # zip yüklenince otomatik başlar
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip'i aç
+        run: |
+          mkdir -p work
+          unzip -q -o ezan_app.zip -d work
+          D=$(dirname "$(find work -name pubspec.yaml | head -1)")
+          echo "APP_DIR=$D" >> "$GITHUB_ENV"
+          echo "Proje klasörü: $D"
+          ls -la "$D"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Android iskeleti
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter create --org com.example --project-name ezan_app --platforms=android .
+
+      - name: Android ayarları (izinler, sessiz mod, widget, simge)
+        working-directory: ${{ env.APP_DIR }}
+        run: python3 tools/patch_android.py .
+
+      - name: Paketler
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter pub get
+
+      - name: Analiz (hatalar burada görünür)
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+
+      - name: APK derle
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ezan-apk
+          path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
