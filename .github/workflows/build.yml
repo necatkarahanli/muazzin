@@ -3,7 +3,7 @@ name: APK derle (zip'ten)
 on:
   workflow_dispatch: # Actions sekmesinden elle çalıştırın
   push:
-    paths: ["ezan_app.zip"] # zip yüklenince otomatik başlar
+    paths: ["*.zip"] # zip yüklenince otomatik başlar
 
 jobs:
   apk:
@@ -14,9 +14,21 @@ jobs:
 
       - name: Zip'i aç
         run: |
+          echo "Depodaki dosyalar:"; ls -la
+          Z=$(ls -t ./*.zip 2>/dev/null | head -1)
+          if [ -z "$Z" ]; then
+            echo "HATA: Depoda .zip dosyası yok. Önce zip'i Add file > Upload files ile yükleyin."
+            exit 1
+          fi
+          echo "Zip: $Z"
           mkdir -p work
-          unzip -q -o ezan_app.zip -d work
-          D=$(dirname "$(find work -name pubspec.yaml | head -1)")
+          unzip -q -o "$Z" -d work
+          P=$(find work -name pubspec.yaml | head -1)
+          if [ -z "$P" ]; then
+            echo "HATA: Zip içinde pubspec.yaml yok."
+            exit 1
+          fi
+          D=$(dirname "$P")
           echo "APP_DIR=$D" >> "$GITHUB_ENV"
           echo "Proje klasörü: $D"
           ls -la "$D"
