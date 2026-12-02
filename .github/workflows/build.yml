@@ -61,7 +61,28 @@ jobs:
 
       - name: APK derle
         working-directory: ${{ env.APP_DIR }}
-        run: flutter build apk --release
+        run: |
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee build.log
+
+      - name: HATA OZETI (yalnizca hata varsa)
+        if: failure()
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          echo "=============== KOTLIN/JAVA/DART HATALARI ==============="
+          grep -nE "^e: |error:|Error:|\.kt:|\.java:[0-9]+: error" build.log | head -40 || true
+          echo "=============== GRADLE: NEYIN TERS GITTIGI ==============="
+          grep -n -A12 "What went wrong" build.log | head -60 || true
+          echo "=============== ANALIZ ==============="
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | grep -E " error " | head -30 || true
+
+      - name: Tam günlüğü sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ${{ env.APP_DIR }}/build.log
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
