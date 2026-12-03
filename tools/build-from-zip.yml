@@ -1,0 +1,90 @@
+name: APK derle (zip'ten)
+
+on:
+  workflow_dispatch: # Actions sekmesinden elle çalıştırın
+  push:
+    paths: ["*.zip"] # zip yüklenince otomatik başlar
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip'i aç
+        run: |
+          echo "Depodaki dosyalar:"; ls -la
+          Z=$(ls -t ./*.zip 2>/dev/null | head -1)
+          if [ -z "$Z" ]; then
+            echo "HATA: Depoda .zip dosyası yok. Önce zip'i Add file > Upload files ile yükleyin."
+            exit 1
+          fi
+          echo "Zip: $Z"
+          mkdir -p work
+          unzip -q -o "$Z" -d work
+          P=$(find work -name pubspec.yaml | head -1)
+          if [ -z "$P" ]; then
+            echo "HATA: Zip içinde pubspec.yaml yok."
+            exit 1
+          fi
+          D=$(dirname "$P")
+          echo "APP_DIR=$D" >> "$GITHUB_ENV"
+          echo "Proje klasörü: $D"
+          ls -la "$D"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Android iskeleti
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter create --org com.example --project-name ezan_app --platforms=android .
+
+      - name: Android ayarları (izinler, sessiz mod, widget, simge)
+        working-directory: ${{ env.APP_DIR }}
+        run: python3 tools/patch_android.py .
+
+      - name: Paketler
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter pub get
+
+      - name: Analiz (hatalar burada görünür)
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+
+      - name: APK derle
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee build.log
+
+      - name: HATA OZETI (yalnizca hata varsa)
+        if: failure()
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          echo "=============== KOTLIN/JAVA/DART HATALARI ==============="
+          grep -nE "^e: |error:|Error:|\.kt:|\.java:[0-9]+: error" build.log | head -40 || true
+          echo "=============== GRADLE: NEYIN TERS GITTIGI ==============="
+          grep -n -A12 "What went wrong" build.log | head -60 || true
+          echo "=============== ANALIZ ==============="
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | grep -E " error " | head -30 || true
+
+      - name: Tam günlüğü sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ${{ env.APP_DIR }}/build.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ezan-apk
+          path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
